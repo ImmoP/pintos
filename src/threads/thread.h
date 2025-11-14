@@ -99,6 +99,7 @@ struct thread
 #endif
 
     /* Owned by thread.c. */
+    int64_t wakeup_tick;       /**< Time to wake up the thead / When to wake up the thread*/
     unsigned magic;                     /**< Detects stack overflow. */
   };
 

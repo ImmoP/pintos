@@ -36,6 +36,7 @@
 #include "devices/ide.h"
 #include "filesys/filesys.h"
 #include "filesys/fsutil.h"
+#include "threads/monitor.h"
 #endif
 
 /** Page directory with kernel mappings only. */
@@ -117,6 +118,7 @@ pintos_init (void)
 
   /* Start thread scheduler and enable interrupts. */
   thread_start ();
+  monitor_run(); // Starte Monitor
   serial_init_queue ();
   timer_calibrate ();
 

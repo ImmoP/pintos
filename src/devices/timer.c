@@ -20,6 +20,18 @@
 /** Number of timer ticks since OS booted. */
 static int64_t ticks;
 
+/** globale Liste der schlafenden Threads */
+static struct list sleep_list;    
+
+// Vergleichsfunktion für Liste der schlafenden Threads
+static bool wakeup_smaller (const struct list_elem *a,
+                            const struct list_elem *b,
+                            void *aux UNUSED)
+{
+  struct thread *thread_a = list_entry(a, struct thread, elem); // Macht aus Listenelement a  wieder einen struct thread*, elem = Feld im Thread, das als Listenelement genutzt wird.
+  struct thread *thread_b = list_entry(b, struct thread, elem); // gleiches mit b
+  return thread_a->wakeup_tick < thread_b->wakeup_tick;   // vergleicht Weckzeit Threads und gibt true zurück, wenn a kleiner b ist.
+}
 /** Number of loops per timer tick.
    Initialized by timer_calibrate(). */
 static unsigned loops_per_tick;
@@ -37,6 +49,7 @@ timer_init (void)
 {
   pit_configure_channel (0, 2, TIMER_FREQ);
   intr_register_ext (0x20, timer_interrupt, "8254 Timer");
+  list_init(&sleep_list); // Liste für schlafende Threads initialisieren : leer und bereit -> Muss beim Kernelstart passieren
 }
 
 /** Calibrates loops_per_tick, used to implement brief delays. */
@@ -87,14 +100,25 @@ timer_elapsed (int64_t then)
 /** Sleeps for approximately TICKS timer ticks.  Interrupts must
    be turned on. */
 void
-timer_sleep (int64_t ticks) 
+timer_sleep (int64_t ticks_to_sleep) 
 {
-  int64_t start = timer_ticks ();
+  if(ticks_to_sleep <= 0) //  ticks <= 0 -> nichts tun
+    return;
 
-  ASSERT (intr_get_level () == INTR_ON);
-  while (timer_elapsed (start) < ticks) 
-    thread_yield ();
+  ASSERT (intr_get_Level () == INTR_ON);  // Interrupts müssen an sein
+
+  int64_t wakeup = timer_ticks() + ticks_to_sleep; // Aktueller tickstand + sleep ticks = Weckzeit
+  struct thread *cur = thread_current(); // Zeiger auf aktuellen Thread (der schlafen will)
+
+  enum intr_level old_Level = intr_disable(): // Interrupts ausschalten, vermeiden von Race Conditions
+  cur->wakeup_tick = wakeup; // Weckzeitpunkt im Thread speichern
+  list_insert_ordered(&sleep_list, &cur->elem, wakeup_smaller, NULL); // aktuellen Thread in Liste der schlafenden Threads einfügen, sortiert nach Weckzeit
+
+  thread_block(); // aktuellen Thread blockieren (schlafen legen) und aus ready_list entfernen
+
+  intr_set_level(old_level); // Interrupts wiederherstellen
 }
+  
 
 /** Sleeps for approximately MS milliseconds.  Interrupts must be
    turned on. */
@@ -170,8 +194,22 @@ timer_print_stats (void)
 static void
 timer_interrupt (struct intr_frame *args UNUSED)
 {
-  ticks++;
-  thread_tick ();
+  ticks++;   // erhöhen globaler Tickzähler
+  thread_tick(); // informieren des Threadsystems
+
+  while(!list_empty(&sleep_list))  // Solange es schlafende Threads in der Liste sleep_list gibt
+  {
+    struct thread *first = list_entry(list_front(&sleep_list), struct thread, elem); // Erstem Thread aus der Liste holen
+    if(first->wakeup_tick <= ticks) // Ist Weckzeit des ersten Threads erreicht?
+    {
+      list_pop_front(&sleep_list); // Ersten thread aus Liste entfernen
+      thread_unblock(first); // Thread wecken (in ready_list einfügen), 
+    }
+    else             // Wenn der erste Thread noch nicht geweckt werden soll, sind alle anderen auch noch nicht dran (Liste ist sortiert)
+      {
+        break;
+      }
+  }
 }
 
 /** Returns true if LOOPS iterations waits for more than one timer
