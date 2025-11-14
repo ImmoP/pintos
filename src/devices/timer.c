@@ -105,12 +105,12 @@ timer_sleep (int64_t ticks_to_sleep)
   if(ticks_to_sleep <= 0) //  ticks <= 0 -> nichts tun
     return;
 
-  ASSERT (intr_get_Level () == INTR_ON);  // Interrupts müssen an sein
+  ASSERT (intr_get_level () == INTR_ON);  // Interrupts müssen an sein
 
   int64_t wakeup = timer_ticks() + ticks_to_sleep; // Aktueller tickstand + sleep ticks = Weckzeit
   struct thread *cur = thread_current(); // Zeiger auf aktuellen Thread (der schlafen will)
 
-  enum intr_level old_Level = intr_disable(): // Interrupts ausschalten, vermeiden von Race Conditions
+  enum intr_level old_level = intr_disable(); // Interrupts ausschalten, vermeiden von Race Conditions
   cur->wakeup_tick = wakeup; // Weckzeitpunkt im Thread speichern
   list_insert_ordered(&sleep_list, &cur->elem, wakeup_smaller, NULL); // aktuellen Thread in Liste der schlafenden Threads einfügen, sortiert nach Weckzeit
 
